@@ -1,0 +1,3 @@
+http://localhost:8080/api/test-page
+http://example.com
+http://test.com

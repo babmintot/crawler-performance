@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ДЗ №5: REST Polling vs WebSocket</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        h1 { color: #333; text-align: center; }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .input-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        button {
+            padding: 12px 24px;
+            margin-right: 10px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        .btn-polling { background: #4CAF50; color: white; }
+        .btn-ws { background: #2196F3; color: white; }
+        .btn-stop { background: #f44336; color: white; }
+        button:hover { opacity: 0.9; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .stat-box {
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 4px;
+            border-left: 4px solid #2196F3;
+        }
+        .stat-box.polling { border-left-color: #4CAF50; }
+        .stat-box.ws { border-left-color: #2196F3; }
+        .stat-label {
+            font-size: 12px;
+            color: #666;
+            text-transform: uppercase;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+        }
+        .log {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: 'Consolas', monospace;
+            font-size: 13px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin-top: 15px;
+        }
+        .log-entry { margin-bottom: 5px; }
+        .log-time { color: #858585; }
+        .log-info { color: #4EC9B0; }
+        .log-success { color: #4CAF50; }
+        .log-error { color: #f44336; }
+        .result {
+            background: #e8f5e9;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 15px;
+            border: 1px solid #4CAF50;
+        }
+    </style>
+</head>
+<body>
+<h1>🕷️ ДЗ №5: REST Polling vs WebSocket</h1>
+
+<div class="container">
+    <h2>Запуск краулинга</h2>
+    <div class="input-group">
+        <label for="urlInput">URL для краулинга:</label>
+        <input type="text" id="urlInput" value="http://localhost:8080/api/test-page" placeholder="http://localhost:8080/api/test-page">
+    </div>
+    <button class="btn-polling" id="btnPolling" onclick="startPolling()">▶ Запустить через REST Polling</button>
+    <button class="btn-ws" id="btnWs" onclick="startWebSocket()">▶ Запустить через WebSocket</button>
+    <button class="btn-stop" id="btnStop" onclick="stopAll()" disabled>⏹ Остановить</button>
+</div>
+
+<div class="container">
+    <h2>📊 Статистика</h2>
+    <div class="stats">
+        <div class="stat-box polling">
+            <div class="stat-label">REST Polling</div>
+            <div>HTTP-запросов: <span class="stat-value" id="pollingRequests">0</span></div>
+            <div>Объём данных: <span class="stat-value" id="pollingBytes">0</span> Б</div>
+            <div>Время: <span class="stat-value" id="pollingTime">0</span> мс</div>
+        </div>
+        <div class="stat-box ws">
+            <div class="stat-label">WebSocket</div>
+            <div>WS-сообщений: <span class="stat-value" id="wsMessages">0</span></div>
+            <div>Объём данных: <span class="stat-value" id="wsBytes">0</span> Б</div>
+            <div>Время: <span class="stat-value" id="wsTime">0</span> мс</div>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <h2>📋 Лог событий</h2>
+    <div class="log" id="log"></div>
+</div>
+
+<div class="container" id="resultContainer" style="display: none;">
+    <h2>✅ Результат</h2>
+    <div class="result" id="result"></div>
+</div>
+
+<script>
+    let pollingInterval = null;
+    let wsConnection = null;
+    let startTime = null;
+    let pollingRequestsCount = 0;
+    let pollingBytesCount = 0;
+    let wsMessagesCount = 0;
+    let wsBytesCount = 0;
+
+    function log(message, type = 'info') {
+        const logDiv = document.getElementById('log');
+        const time = new Date().toLocaleTimeString();
+        const entry = document.createElement('div');
+        entry.className = 'log-entry';
+        entry.innerHTML = `<span class="log-time">[${time}]</span> <span class="log-${type}">${message}</span>`;
+        logDiv.appendChild(entry);
+        logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    function updateStats() {
+        document.getElementById('pollingRequests').textContent = pollingRequestsCount;
+        document.getElementById('pollingBytes').textContent = pollingBytesCount;
+        document.getElementById('wsMessages').textContent = wsMessagesCount;
+        document.getElementById('wsBytes').textContent = wsBytesCount;
+
+        if (startTime) {
+            const elapsed = Date.now() - startTime;
+            document.getElementById('pollingTime').textContent = elapsed;
+            document.getElementById('wsTime').textContent = elapsed;
+        }
+    }
+
+    function showResult(data, mode) {
+        const container = document.getElementById('resultContainer');
+        const result = document.getElementById('result');
+        container.style.display = 'block';
+        result.innerHTML = `
+            <strong>Режим:</strong> ${mode}<br>
+            <strong>Task ID:</strong> ${data.taskId}<br>
+            <strong>Статус:</strong> ${data.status}<br>
+            <strong>Сообщение:</strong> ${data.message}<br>
+            <strong>Контактов найдено:</strong> ${data.contactsCount}<br>
+            <strong>Время выполнения:</strong> ${Date.now() - startTime} мс
+        `;
+    }
+
+    function stopAll() {
+        if (pollingInterval) {
+            clearInterval(pollingInterval);
+            pollingInterval = null;
+            log('Polling остановлен', 'info');
+        }
+        if (wsConnection) {
+            wsConnection.close();
+            wsConnection = null;
+            log('WebSocket соединение закрыто', 'info');
+        }
+        document.getElementById('btnPolling').disabled = false;
+        document.getElementById('btnWs').disabled = false;
+        document.getElementById('btnStop').disabled = true;
+    }
+
+    async function startPolling() {
+        stopAll();
+        startTime = Date.now();
+        pollingRequestsCount = 0;
+        pollingBytesCount = 0;
+        document.getElementById('resultContainer').style.display = 'none';
+        document.getElementById('btnPolling').disabled = true;
+        document.getElementById('btnWs').disabled = true;
+        document.getElementById('btnStop').disabled = false;
+
+        const url = document.getElementById('urlInput').value;
+        log(`Запуск через REST Polling: ${url}`, 'info');
+
+        try {
+            // 1. Запускаем задачу
+            const startResponse = await fetch('/api/crawl', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: url })
+            });
+            const startData = await startResponse.text();
+            const taskId = parseInt(startData.match(/\d+/)[0]);
+            log(`Задача создана: ID=${taskId}`, 'success');
+
+            // 2. Запускаем polling каждые 500 мс
+            pollingInterval = setInterval(async () => {
+                pollingRequestsCount++;
+
+                try {
+                    const response = await fetch(`/api/status/${taskId}`);
+                    const text = await response.text();
+                    pollingBytesCount += text.length;
+
+                    const data = JSON.parse(text);
+                    updateStats();
+
+                    if (data.status === 'COMPLETED' || data.status === 'FAILED') {
+                        clearInterval(pollingInterval);
+                        pollingInterval = null;
+                        log(`Задача завершена: ${data.status}`, 'success');
+                        showResult({
+                            taskId: data.id,
+                            status: data.status,
+                            message: data.status === 'COMPLETED' ? 'Краулинг завершён успешно' : 'Ошибка',
+                            contactsCount: data.contactsCount
+                        }, 'REST Polling');
+                        document.getElementById('btnPolling').disabled = false;
+                        document.getElementById('btnWs').disabled = false;
+                        document.getElementById('btnStop').disabled = true;
+                    }
+                } catch (e) {
+                    log(`Ошибка polling: ${e.message}`, 'error');
+                }
+            }, 500);
+
+        } catch (e) {
+            log(`Ошибка запуска: ${e.message}`, 'error');
+            document.getElementById('btnPolling').disabled = false;
+            document.getElementById('btnWs').disabled = false;
+            document.getElementById('btnStop').disabled = true;
+        }
+    }
+
+    function startWebSocket() {
+        stopAll();
+        startTime = Date.now();
+        wsMessagesCount = 0;
+        wsBytesCount = 0;
+        document.getElementById('resultContainer').style.display = 'none';
+        document.getElementById('btnPolling').disabled = true;
+        document.getElementById('btnWs').disabled = true;
+        document.getElementById('btnStop').disabled = false;
+
+        const url = document.getElementById('urlInput').value;
+        log(`Запуск через WebSocket: ${url}`, 'info');
+
+        // 1. Подключаем WebSocket
+        wsConnection = new WebSocket('ws://localhost:8080/ws/crawl');
+
+        wsConnection.onopen = () => {
+            log('WebSocket соединение установлено', 'success');
+        };
+
+        wsConnection.onmessage = (event) => {
+            wsMessagesCount++;
+            wsBytesCount += event.data.length;
+            updateStats();
+
+            try {
+                const data = JSON.parse(event.data);
+                log(`Получено сообщение: ${data.event} (taskId=${data.taskId})`, 'info');
+
+                if (data.event === 'COMPLETED' || data.event === 'FAILED') {
+                    showResult(data, 'WebSocket');
+                    stopAll();
+                }
+            } catch (e) {
+                log(`Ошибка парсинга: ${e.message}`, 'error');
+            }
+        };
+
+        wsConnection.onerror = (error) => {
+            log(`WebSocket ошибка: ${error}`, 'error');
+        };
+
+        wsConnection.onclose = () => {
+            log('WebSocket соединение закрыто', 'info');
+        };
+
+        // 2. Запускаем задачу
+        fetch('/api/crawl', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: url })
+        })
+        .then(response => response.text())
+        .then(data => {
+            const taskId = data.match(/\d+/)[0];
+            log(`Задача создана: ID=${taskId}, ждём WebSocket...`, 'success');
+        })
+        .catch(e => {
+            log(`Ошибка запуска: ${e.message}`, 'error');
+            stopAll();
+        });
+    }
+
+    // Обновляем статистику каждую секунду
+    setInterval(updateStats, 1000);
+</script>
+</body>
+</html>
