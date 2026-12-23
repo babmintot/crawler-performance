@@ -34,9 +34,9 @@
 
 ```bash
 .\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=caffeine
+```
 
-
-`##`  Эндпоинты
+## Эндпоинты
 
 POST /api/hex/crawl — запуск краулинга
 GET /api/hex/contacts — список контактов
@@ -44,7 +44,7 @@ GET /actuator/health — health check
 GET /actuator/prometheus — метрики Micrometer
 GET /actuator/threaddump — дамп потоков
 
-`##` Результаты
+## Результаты
 
 | Метрика | Значение |
 |---|---|
@@ -52,26 +52,27 @@ GET /actuator/threaddump — дамп потоков
 | Throughput | 51.5 req/sec |
 | Ошибки | 0.00% |
 | GC overhead | 0.005% времени |
-| Cold start деградация | x531 |
-| P50 парсинга | 28 мс | 
+| Cold start деградация | ×531 |
+| P50 парсинга | 28 мс |
+
 
 ## Шаги задания
 
-Шаг 1. Метрики (Micrometer + Prometheus + Grafana)
+## Шаг 1. Метрики (Micrometer + Prometheus + Grafana)
 4 кастомные метрики: crawler.parsing.time, crawler.pages.processed, crawler.contacts.saved, http.server.requests
 P50 парсинга ≈ 28 мс, 0 ошибок, 4 контакта в БД
 
-Шаг 2. Нагрузочное тестирование и профилирование
+## Шаг 2. Нагрузочное тестирование и профилирование
 JMeter: 50 потоков × 10 циклов = 500 запросов
 Cold start ×531 хуже прогретого (531 мс → 1 мс)
 VisualVM heap dump: byte[] 36.8%, String 6.9% (Compact Strings JEP 254)
 JMH: forLoop выбран (stdev 55 мкс vs Stream ±2008 мкс)
 
-Шаг 3. Анализ GC (G1GC)
+## Шаг 3. Анализ GC (G1GC)
 7 Young GC за 10 мин, суммарная пауза 28 мс = 0.005% времени
 Узкое место — строки (byte[] 36.8% heap), а не GC
 
-Шаг 4. Оптимизации
+## Шаг 4. Оптимизации
 @EntityGraph (устранение N+1)
 @Index ×3 (O(N) → O(log N))
 ArrayList<>(10) (меньше аллокаций)
@@ -79,12 +80,15 @@ ConcurrentContactCache (ConcurrentHashMap)
 @Transactional (декларативные транзакции)
 Результат: Throughput 51.0 → 51.5 req/sec, 0% ошибок
 
-Шаг 5. OpenTelemetry + Jaeger
+## Шаг 5. OpenTelemetry + Jaeger
 
 20 спанов, глубина 3, 16.75 мс
 Парсинг: 67% (CPU-bound), Чтение БД: 22%, Запись БД: 10% (I/O-bound)
- ---
+---
  
+## Структура проекта
+
+```
 src/main/java/com/example/crawler/
 ├── application/          # Ядро: CrawlerUseCase, ConcurrentContactCache
 ├── benchmark/            # JMH: ParsingBenchmark, DbBenchmarkService
@@ -99,3 +103,4 @@ src/main/java/com/example/crawler/
 ├── repository/           # JPA-репозитории с @EntityGraph
 ├── service/              # Сервисы (CrawlerService, ParsingService)
 └── websocket/            # WebSocket-обработчик
+```
