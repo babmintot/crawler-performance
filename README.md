@@ -36,7 +36,7 @@
 .\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=caffeine
 
 
-##  Эндпоинты
+`##`  Эндпоинты
 
 POST /api/hex/crawl — запуск краулинга
 GET /api/hex/contacts — список контактов
@@ -44,7 +44,7 @@ GET /actuator/health — health check
 GET /actuator/prometheus — метрики Micrometer
 GET /actuator/threaddump — дамп потоков
 
-## Результаты
+`##` Результаты
 
 | Метрика | Значение |
 |---|---|
@@ -55,7 +55,7 @@ GET /actuator/threaddump — дамп потоков
 | Cold start деградация | x531 |
 | P50 парсинга | 28 мс | 
 
- Шаги задания
+## Шаги задания
 
 Шаг 1. Метрики (Micrometer + Prometheus + Grafana)
 4 кастомные метрики: crawler.parsing.time, crawler.pages.processed, crawler.contacts.saved, http.server.requests
@@ -80,9 +80,11 @@ ConcurrentContactCache (ConcurrentHashMap)
 Результат: Throughput 51.0 → 51.5 req/sec, 0% ошибок
 
 Шаг 5. OpenTelemetry + Jaeger
+
 20 спанов, глубина 3, 16.75 мс
 Парсинг: 67% (CPU-bound), Чтение БД: 22%, Запись БД: 10% (I/O-bound)
-
+ ---
+ 
 src/main/java/com/example/crawler/
 ├── application/          # Ядро: CrawlerUseCase, ConcurrentContactCache
 ├── benchmark/            # JMH: ParsingBenchmark, DbBenchmarkService
